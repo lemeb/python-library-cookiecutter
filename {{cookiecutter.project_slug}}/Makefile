@@ -259,7 +259,7 @@ spell-check: spell-check-py spell-check-md ## Run all spell checks in parallel
 # MARKDOWN CHECKS
 #########################################################################
 
-.PHONY: prettier-md prettier-md-check markdownlint-md md-check
+.PHONY: prettier-md prettier-md-check markdownlint-md rst-smell-check md-check
 prettier-md: check-npx ## Format markdown files
 	@$(NPX) prettier --write --prose-wrap always --print-width 80 \
 		$(MD_FILES)
@@ -271,7 +271,10 @@ prettier-md-check: check-npx ## Check markdown formatting without modifying file
 markdownlint-md: ## Lint markdown files
 	@$(NPX) markdownlint-cli2 $(MD_FILES)
 
-md-check: prettier-md-check markdownlint-md ## Check markdown formatting and lint in parallel
+rst-smell-check: ## Flag RST markup that does not render in Markdown/mkdocstrings
+	@$(UV) run python scripts/check_rst_smells.py .
+
+md-check: prettier-md-check markdownlint-md rst-smell-check ## Check markdown formatting, lint, and RST smells in parallel
 
 #########################################################################
 # DOCUMENTATION

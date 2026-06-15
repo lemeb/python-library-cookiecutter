@@ -4,3 +4,13 @@ repos:
     hooks:
     -   id: end-of-file-fixer
     -   id: trailing-whitespace
+-   repo: local
+    hooks:
+        # Reuse the very script that ships in generated projects, so the
+        # template's own Markdown/docstrings are held to the same standard.
+    -   id: rst-smells
+        name: Flag RST markup that does not render in Markdown
+        entry: python3 "{{cookiecutter.project_slug}}/scripts/check_rst_smells.py"
+        language: system
+        types_or: [markdown, python]
+        exclude_types: [symlink]
