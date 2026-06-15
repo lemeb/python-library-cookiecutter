@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Flag reStructuredText markup that silently fails to render as Markdown.
 
+Copyright (c) {% now 'utc', '%Y' %} {{cookiecutter.full_name}}.
+
 This project renders docstrings with mkdocstrings and prose with mkdocs, both
 of which expect Markdown. RST-isms (Sphinx roles, directives, field lists) are a
 common habit that produce broken output instead of an error, so we catch them
@@ -32,6 +34,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import final
 
 SUPPRESS = "rst-smell-ok"
 
@@ -62,8 +65,11 @@ DIRECTIVE = re.compile(r"^\s*\.\.[ \t]+[A-Za-z][\w-]*::")
 # A Sphinx field list entry, e.g. ":param x:", ":returns:", ":rtype:". Anchored
 # at line start so prose like "see the section: foo" never matches.
 FIELD = re.compile(
-    r"^\s*:(?:param|parameter|arg|argument|keyword|kwarg|type|returns?|rtype"
-    r"|raises?|except|exception|ivar|cvar|vartype|yields?|ytype)\b"
+    r"""^\s*:(?:
+        param|parameter|arg|argument|keyword|kwarg|type|returns?|rtype
+        |raises?|except|exception|ivar|cvar|vartype|yields?|ytype
+    )\b""",
+    re.VERBOSE,
 )
 
 # An RST hyperlink, e.g. `text <https://example.com>`_.
@@ -82,6 +88,7 @@ CODE_SPAN = re.compile(r"``[^`\n]*``|`[^`\n]*`")
 FENCE = re.compile(r"^\s*(```|~~~)")
 
 
+@final
 class Finding:
     """A single detected RST smell, with its location and suggestion."""
 
@@ -99,13 +106,17 @@ class Finding:
         self.code = code
         self.message = message
 
-    def __str__(self) -> str:
-        """Render the finding as a clickable "path:line: CODE message" string.
 
-        Returns:
-            The formatted finding line.
-        """
-        return f"{self.path}:{self.line}: {self.code} {self.message}"
+def format_finding(finding: Finding) -> str:
+    """Render a finding as a clickable "path:line: CODE message" string.
+
+    Args:
+        finding: The finding to format.
+
+    Returns:
+        The formatted finding line.
+    """
+    return f"{finding.path}:{finding.line}: {finding.code} {finding.message}"
 
 
 def check_text_line(path: Path, lineno: int, line: str) -> list[Finding]:
@@ -126,7 +137,9 @@ def check_text_line(path: Path, lineno: int, line: str) -> list[Finding]:
 
     if ROLE.search(line):
         findings.append(
-            Finding(path, lineno, "RST001", "Sphinx role; use [`x`][mod.x] instead")
+            Finding(
+                path, lineno, "RST001", "Sphinx role; use [`x`][mod.x] instead"
+            )
         )
     if RST_LINK.search(line):
         findings.append(
@@ -134,13 +147,23 @@ def check_text_line(path: Path, lineno: int, line: str) -> list[Finding]:
         )
     if DOUBLE_BACKTICK.search(line):
         findings.append(
-            Finding(path, lineno, "RST003", "double backticks; use a single `backtick`")
+            Finding(
+                path,
+                lineno,
+                "RST003",
+                "double backticks; use a single `backtick`",
+            )
         )
 
     stripped = CODE_SPAN.sub(" ", line)
     if DIRECTIVE.search(stripped):
         findings.append(
-            Finding(path, lineno, "RST004", "RST directive does not render in Markdown")
+            Finding(
+                path,
+                lineno,
+                "RST004",
+                "RST directive does not render in Markdown",
+            )
         )
     if FIELD.search(stripped):
         findings.append(
@@ -154,7 +177,9 @@ def check_text_line(path: Path, lineno: int, line: str) -> list[Finding]:
     return findings
 
 
-def check_lines(path: Path, lines: list[str], start_lineno: int = 1) -> list[Finding]:
+def check_lines(
+    path: Path, lines: list[str], start_lineno: int = 1
+) -> list[Finding]:
     """Scan a block of text, skipping fenced code blocks.
 
     Args:
@@ -234,10 +259,11 @@ def check_python(path: Path) -> list[Finding]:
     findings: list[Finding] = []
     for node in ast.walk(tree):
         if not isinstance(
-            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+            node,
+            (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef),
         ):
             continue
-        body = getattr(node, "body", None)
+        body = node.body
         if not body:
             continue
         first = body[0]
@@ -268,13 +294,13 @@ def iter_files(paths: list[str]) -> list[Path]:
     found: dict[Path, Path] = {}
 
     def add(path: Path) -> None:
-        if path.suffix not in (".md", ".py") or path.is_symlink():
+        if path.suffix not in {".md", ".py"} or path.is_symlink():
             return
         try:
             real = path.resolve()
         except OSError:
             real = path
-        found.setdefault(real, path)
+        _ = found.setdefault(real, path)
 
     for raw in paths:
         root = Path(raw)
@@ -314,12 +340,12 @@ def main(argv: list[str]) -> int:
 
     if findings:
         for finding in findings:
-            print(finding)  # noqa: T201
+            print(format_finding(finding))  # noqa: T201
         count = len(findings)
         plural = "" if count == 1 else "s"
+        hint = f"Add '{SUPPRESS}' to a line to silence a false positive."
         print(  # noqa: T201
-            f"\n{count} RST smell{plural} found. "
-            f"Add '{SUPPRESS}' to a line to silence a false positive.",
+            f"\n{count} RST smell{plural} found. {hint}",
             file=sys.stderr,
         )
         return 1

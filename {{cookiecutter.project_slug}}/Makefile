@@ -157,7 +157,7 @@ ruff-format-check: ## Verify ruff formatting without modifying files
 	@$(UV) run ruff format --check .
 
 mypy-check: ## Run mypy checks
-	@$(UV) run mypy --check-untyped-defs --strict src/$(SLUG) tests/ --ignore-missing-imports
+	@$(UV) run mypy --check-untyped-defs --strict src/$(SLUG) tests/ scripts/ --ignore-missing-imports
 
 check-fix: ## Format code and auto-fix lint errors
 	@$(UV) run ruff format .
@@ -198,7 +198,7 @@ check-strict-file-mypy: check-strict-file-guard $(STRICT_CONFIG) ## Run mypy on 
 check-strict-file: check-strict-file-guard $(STRICT_CONFIG) check-strict-file-ruff check-strict-file-pyright check-strict-file-mypy ## Run strict checks on a single file in parallel
 	@rm -f $(STRICT_CONFIG)
 
-check-strict-all: FILES := src/$(SLUG)/ tests/ docs/
+check-strict-all: FILES := src/$(SLUG)/ tests/ docs/ scripts/
 check-strict-all: check-strict-file-ruff check-strict-file-mypy check-strict-file-pyright ## Run strict checks on all files
 	@rm -f $(STRICT_CONFIG)
 
