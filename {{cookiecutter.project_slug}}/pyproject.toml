@@ -99,6 +99,11 @@ ignore = [
 # print statements, and commented-out code
 'scratch/*' = ['T201', 'D100', 'D101', 'D102', "ERA001"]
 
+[tool.ruff.lint.pylint]
+# Allow up to 10 args (but keep the default of 3 positional args).
+max-args = 10
+max-positional-args = 3
+
 [tool.ruff.lint.pydocstyle]
 # I personally prefer numpy, but as of May 2024, Ruff
 # only supports google in their pydocstyle configuration

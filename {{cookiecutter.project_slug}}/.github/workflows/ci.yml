@@ -1,5 +1,6 @@
-name: CI
-
+# __MONOREPO_ONLY__# Per-member CI for __MONOREPO_SLUG__: lint/typecheck the member and smoke-test its
+# __MONOREPO_ONLY__# wheel standalone. The FULL cross-member test suite is root CI's job.
+name: {{ cookiecutter.project_slug }} CI
 {% raw %}
 # Run on pushes to the main branch and on pull requests
 on:
@@ -7,18 +8,18 @@ on:
     branches: [ "main" ]
     # __MONOREPO_PATHS__
   pull_request:
-    branches: [ "main" ]
     # __MONOREPO_PATHS__
 
 # __MONOREPO_DEFAULTS__
 jobs:
   generate-matrix:
+    name: {% endraw %}{{ cookiecutter.project_slug }}{% raw %} matrix
     runs-on: ubuntu-latest
     outputs:
         python-versions: ${{ steps.set-matrix.outputs.python-versions }}
     steps:
         - uses: actions/checkout@v4
-        - uses: actions/setup-python@v4
+        - uses: actions/setup-python@v5
           with:
             python-version: '3.11'
         - name: Generate Python version matrix
@@ -46,6 +47,7 @@ jobs:
                 " >> $GITHUB_OUTPUT
 
   lint-and-check:
+    name: {% endraw %}{{ cookiecutter.project_slug }}{% raw %} lint & typecheck
     needs: [generate-matrix]
     runs-on: ubuntu-latest
     steps:
@@ -69,6 +71,7 @@ jobs:
       - name: Run markdown and spell checks
         run: make md-check spell-check
 
+# __MONOREPO_REMOVE_BEGIN__ (standalone keeps this test job; monorepo mode swaps in the wheel-smoke job below)
   test:
     needs: [lint-and-check, generate-matrix]
     runs-on: ubuntu-latest
@@ -93,9 +96,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/uv
-          key: ${{ runner.os }}-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
+          key: ${{ runner.os }}-uv-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml', 'uv.lock') }}
           restore-keys: |
-            ${{ runner.os }}-${{ matrix.python-version }}-
+            ${{ runner.os }}-uv-${{ matrix.python-version }}-
 
       - name: Install all dependencies
         run: make install-all
@@ -112,4 +115,55 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report-${{ matrix.python-version }}
-          path: htmlcov/{% endraw %}
+          path: htmlcov/
+# __MONOREPO_REMOVE_END__
+# __MONOREPO_ONLY__  smoke:
+# __MONOREPO_ONLY__    name: __MONOREPO_SLUG__ wheel smoke
+# __MONOREPO_ONLY__    needs: [lint-and-check, generate-matrix]
+# __MONOREPO_ONLY__    runs-on: ubuntu-latest
+# __MONOREPO_ONLY__    strategy:
+# __MONOREPO_ONLY__      fail-fast: false
+# __MONOREPO_ONLY__      matrix:
+# __MONOREPO_ONLY__        python-version: ${{ fromJson(needs.generate-matrix.outputs.python-versions) }}
+# __MONOREPO_ONLY__
+# __MONOREPO_ONLY__    steps:
+# __MONOREPO_ONLY__      - name: Checkout repository
+# __MONOREPO_ONLY__        uses: actions/checkout@v4
+# __MONOREPO_ONLY__
+# __MONOREPO_ONLY__      - name: Install uv
+# __MONOREPO_ONLY__        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+# __MONOREPO_ONLY__
+# __MONOREPO_ONLY__      - name: Set up Python ${{ matrix.python-version }}
+# __MONOREPO_ONLY__        uses: actions/setup-python@v5
+# __MONOREPO_ONLY__        with:
+# __MONOREPO_ONLY__          python-version: ${{ matrix.python-version }}
+# __MONOREPO_ONLY__
+# __MONOREPO_ONLY__      - name: Cache uv dependencies
+# __MONOREPO_ONLY__        uses: actions/cache@v4
+# __MONOREPO_ONLY__        with:
+# __MONOREPO_ONLY__          path: ~/.cache/uv
+# __MONOREPO_ONLY__          key: ${{ runner.os }}-uv-${{ matrix.python-version }}-${{ hashFiles('__MONOREPO_PATH__/pyproject.toml', 'uv.lock') }}
+# __MONOREPO_ONLY__          restore-keys: |
+# __MONOREPO_ONLY__            ${{ runner.os }}-uv-${{ matrix.python-version }}-
+# __MONOREPO_ONLY__
+# __MONOREPO_ONLY__      # Builds ALL member wheels into dist-ci (so workspace siblings resolve
+# __MONOREPO_ONLY__      # to the local wheels, never PyPI), then fresh-venv installs THIS
+# __MONOREPO_ONLY__      # member and verifies import + wheel provenance.
+# __MONOREPO_ONLY__      - name: Standalone wheel smoke (fresh venv install + import)
+# __MONOREPO_ONLY__        working-directory: .
+# __MONOREPO_ONLY__        run: |
+# __MONOREPO_ONLY__          uv run --no-project --python 3.12 dev/standalone_gate.py \
+# __MONOREPO_ONLY__            --only __MONOREPO_SLUG__ \
+# __MONOREPO_ONLY__            --venv-python ${{ matrix.python-version }} \
+# __MONOREPO_ONLY__            --dist-dir dist-ci
+# __MONOREPO_ONLY__
+# __MONOREPO_ONLY__      # Member tests run against the INSTALLED wheel (not the workspace
+# __MONOREPO_ONLY__      # checkout): same find-links resolution the gate just verified.
+# __MONOREPO_ONLY__      - name: Run member smoke tests against the installed wheel
+# __MONOREPO_ONLY__        working-directory: .
+# __MONOREPO_ONLY__        run: |
+# __MONOREPO_ONLY__          uv venv --python ${{ matrix.python-version }} .ci-smoke-venv
+# __MONOREPO_ONLY__          uv pip install --python .ci-smoke-venv/bin/python \
+# __MONOREPO_ONLY__            --find-links dist-ci __MONOREPO_SLUG__ pytest
+# __MONOREPO_ONLY__          cd __MONOREPO_PATH__
+# __MONOREPO_ONLY__          "$GITHUB_WORKSPACE/.ci-smoke-venv/bin/python" -m pytest tests -q{% endraw %}
