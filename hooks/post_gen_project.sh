@@ -9,15 +9,25 @@ setup_monorepo_workflows() {
   mkdir -p "$git_root/.github/workflows"
 
   # Process ci.yml for monorepo
-  python3 -c "
+  python3 - "$rel_path" "$SLUG" >"$git_root/.github/workflows/${SLUG}-ci.yml" <<'PYEOF'
+import re
 import sys
-rel_path = sys.argv[1]
 
-with open('.github/workflows/ci.yml', 'r') as f:
+rel_path, slug = sys.argv[1], sys.argv[2]
+
+with open('.github/workflows/ci.yml') as f:
     content = f.read()
 
-# Add paths filter for monorepo
-paths_block = f\"paths:\\n      - '{rel_path}/**'\"
+# Path filters: the member tree, the (root-level) workflow file itself, and
+# the root uv.lock. NOTE: if this member depends on sibling workspace
+# members, add their src trees + pyproject.toml here by hand -- the template
+# cannot know the workspace dependency graph.
+paths_block = (
+    "paths:\n"
+    f"      - '{rel_path}/**'\n"
+    f"      - '.github/workflows/{slug}-ci.yml'\n"
+    "      - 'uv.lock'"
+)
 content = content.replace('# __MONOREPO_PATHS__', paths_block)
 
 # Add defaults block for working-directory
@@ -26,30 +36,50 @@ defaults_block = f'''defaults:
     working-directory: {rel_path}
 
 '''
-content = content.replace('# __MONOREPO_DEFAULTS__\\n', defaults_block)
+content = content.replace('# __MONOREPO_DEFAULTS__\n', defaults_block)
+
+# Drop the standalone-only test job (monorepo uses the wheel-smoke job)
+content = re.sub(
+    r'# __MONOREPO_REMOVE_BEGIN__.*?# __MONOREPO_REMOVE_END__\n',
+    '',
+    content,
+    flags=re.DOTALL,
+)
+
+# Reveal monorepo-only lines
+content = re.sub(r'^# __MONOREPO_ONLY__', '', content, flags=re.MULTILINE)
+
+content = content.replace('__MONOREPO_SLUG__', slug)
+content = content.replace('__MONOREPO_PATH__', rel_path)
 
 print(content, end='')
-" "$rel_path" >"$git_root/.github/workflows/${SLUG}-ci.yml"
+PYEOF
 
   # Process cruft-update.yml for monorepo
-  python3 -c "
+  python3 - "$rel_path" >"$git_root/.github/workflows/${SLUG}-cruft-update.yml" <<'PYEOF'
+import re
 import sys
+
 rel_path = sys.argv[1]
 
-with open('.github/workflows/cruft-update.yml', 'r') as f:
+with open('.github/workflows/cruft-update.yml') as f:
     content = f.read()
 
 # Replace project dir markers
 content = content.replace('__CRUFT_PROJECT_DIR__', rel_path)
 
-# Remove workflow exclusion (not needed in monorepo - workflows are at root)
-content = content.replace('__CRUFT_MAYBE_EXCLUDE_WORKFLOWS__', '')
+# Remove workflow exclusion (not needed in monorepo - workflows are at
+# root). Keep the (now empty) line, without trailing whitespace.
+content = re.sub(
+    r'^[ \t]*__CRUFT_MAYBE_EXCLUDE_WORKFLOWS__$', '', content,
+    flags=re.MULTILINE,
+)
 
 # Add cd command for monorepo
 content = content.replace('__CRUFT_CD__', f'cd {rel_path}')
 
 print(content, end='')
-" "$rel_path" >"$git_root/.github/workflows/${SLUG}-cruft-update.yml"
+PYEOF
 
   echo "   Created: $git_root/.github/workflows/${SLUG}-ci.yml"
   echo "   Created: $git_root/.github/workflows/${SLUG}-cruft-update.yml"
@@ -58,7 +88,8 @@ print(content, end='')
 }
 
 setup_standalone_workflows() {
-  # Process ci.yml - just remove markers
+  # Process ci.yml - drop all monorepo marker lines (this both removes the
+  # markers themselves and hides the monorepo-only wheel-smoke job)
   if [[ "$OSTYPE" == "darwin"* ]]; then
     sed -i '' '/# __MONOREPO_/d' .github/workflows/ci.yml
   else
@@ -71,6 +102,9 @@ with open('.github/workflows/cruft-update.yml', 'r') as f:
     content = f.read()
 
 import re
+content = content.replace(
+    '# Daily cruft-update PR bot for __CRUFT_PROJECT_DIR__.',
+    '# Daily cruft-update PR bot for this repository.')
 content = content.replace('__CRUFT_PROJECT_DIR__', '.')
 content = content.replace('__CRUFT_MAYBE_EXCLUDE_WORKFLOWS__', ':!.github/workflows/')
 content = re.sub(r'^[ \t]*__CRUFT_CD__\n', '', content, flags=re.MULTILINE)  # Remove entire line

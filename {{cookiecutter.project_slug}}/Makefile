@@ -26,6 +26,13 @@ INCLUDES_PLAYWRIGHT := {{ cookiecutter.includes_playwright == "yes" }}
 # Define common tool paths
 UV := uv
 NPX := npx --yes
+# Pin the npm tool versions: unpinned npx pulls whatever is latest, and
+# upstream behavior changes (prettier mangling `[x][object.__call__]`
+# reference links, new markdownlint rules like MD060, cspell dictionary
+# changes) have broken `make doc` on unchanged files.
+PRETTIER := $(NPX) prettier@3.5.3
+MDLINT := $(NPX) markdownlint-cli2@0.17.2
+CSPELL := $(NPX) cspell@10.0.1
 
 # Define directory patterns for cleaning
 CLEANUP_PATTERNS := __pycache__/ *.pyc *.pyo *.pyd .coverage htmlcov/ .pytest_cache/
@@ -88,7 +95,7 @@ install: check-venv ## Install basic dependencies
 
 install-all: check-venv ## Install all (including development) dependencies
 	@echo "Installing all dependencies..."
-	@$(UV) sync --all-groups
+	@$(UV) sync --all-extras --all-groups
 	@make maybe-playwright-install
 	@$(UV) run pre-commit install -t pre-push
 	@$(UV) run pre-commit install --install-hooks
@@ -100,7 +107,7 @@ update: check-venv ## Update dependencies
 	@echo "Update complete."
 
 update-all: check-venv ## Update all (including development) dependencies
-	@$(UV) sync -U --all-groups
+	@$(UV) sync -U --all-extras --all-groups
 	@make maybe-playwright-install
 	@$(UV) run pre-commit install --install-hooks
 	@echo "Update complete."
@@ -246,11 +253,11 @@ test-all-versions: check-venv ## Run tests with coverage for all supported Pytho
 
 .PHONY: spell-check-py spell-check-md spell-check
 spell-check-py: check-npx ## Run spell check on Python files
-	$(NPX) cspell lint "**/*.py" \
+	$(CSPELL) lint "**/*.py" \
 		--exclude "$(SPELLCHECK_EXCLUDE_PATTERNS)"
 
 spell-check-md: check-npx ## Run spell check on Markdown files
-	$(NPX) cspell lint "**/*.md" \
+	$(CSPELL) lint "**/*.md" \
 		--exclude "$(SPELLCHECK_EXCLUDE_PATTERNS)"
 
 spell-check: spell-check-py spell-check-md ## Run all spell checks in parallel
@@ -261,15 +268,15 @@ spell-check: spell-check-py spell-check-md ## Run all spell checks in parallel
 
 .PHONY: prettier-md prettier-md-check markdownlint-md rst-smell-check md-check
 prettier-md: check-npx ## Format markdown files
-	@$(NPX) prettier --write --prose-wrap always --print-width 80 \
+	@$(PRETTIER) --write --prose-wrap always --print-width 80 \
 		$(MD_FILES)
 
 prettier-md-check: check-npx ## Check markdown formatting without modifying files
-	@$(NPX) prettier --check --prose-wrap always --print-width 80 \
+	@$(PRETTIER) --check --prose-wrap always --print-width 80 \
 		$(MD_FILES)
 
 markdownlint-md: ## Lint markdown files
-	@$(NPX) markdownlint-cli2 $(MD_FILES)
+	@$(MDLINT) $(MD_FILES)
 
 rst-smell-check: ## Flag RST markup that does not render in Markdown/mkdocstrings
 	@$(UV) run python scripts/check_rst_smells.py .
